@@ -9,6 +9,7 @@ A simple keyboard-friendly checklist app with tabbed lists and sub-items.
 - Multiple checklists shown as tabs, which can be created, renamed, and deleted
 - Items that can be checked off and deleted, with a completed count per list
 - One level of sub-items under each item, with a `done/total` count on the parent
+- Web addresses in item text (starting with `http://`, `https://`, or `www.`) become links that open in a new tab
 - Reset actions for the current list or all lists: uncheck every item, or clear every item while keeping the lists
 - Every action is available from the keyboard (press `?` in the app for the full list)
 - Light and dark mode, following the system setting until you pick one with the toggle
