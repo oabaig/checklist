@@ -642,3 +642,39 @@ test.describe("reset", () => {
     await expect(page.getByRole("checkbox", { name: "Bank" })).toBeChecked();
   });
 });
+
+test.describe("links", () => {
+  test("web addresses in items and sub-items become links that open in a new tab", async ({ page }) => {
+    await addItem(page, "Read https://example.com/docs, then www.example.org.");
+    const itemLink = page.getByRole("link", { name: "https://example.com/docs" });
+    await expect(itemLink).toHaveAttribute("href", "https://example.com/docs");
+    await expect(itemLink).toHaveAttribute("target", "_blank");
+    await expect(itemLink).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(page.getByRole("link", { name: "www.example.org" })).toHaveAttribute("href", "https://www.example.org");
+    await expect(getItemRows(page)).toHaveText([/Read https:\/\/example\.com\/docs, then www\.example\.org\./]);
+
+    await page.getByRole("button", { name: /^Add sub-item to/ }).click();
+    await page.keyboard.type("See (https://en.wikipedia.org/wiki/Foo_(bar))");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("link", { name: "https://en.wikipedia.org/wiki/Foo_(bar)" })).toBeVisible();
+  });
+
+  test("clicking a link opens it without toggling the item", async ({ page, context }) => {
+    await context.route("https://example.com/**", (route) => route.fulfill({ body: "opened" }));
+    await addItem(page, "Check https://example.com/page");
+
+    const newPagePromise = context.waitForEvent("page");
+    await page.getByRole("link", { name: "https://example.com/page" }).click();
+    const newPage = await newPagePromise;
+    await expect(newPage).toHaveURL("https://example.com/page");
+    await expect(page.getByRole("checkbox", { name: /Check/ })).not.toBeChecked();
+  });
+
+  test("text that only looks like markup or a script address stays plain text", async ({ page }) => {
+    await addItem(page, '<b>bold</b> javascript:alert(1) "https://"');
+    await expect(page.getByRole("link")).toHaveCount(0);
+    await expect(page.locator("#checklist b")).toHaveCount(0);
+    await expect(getItemRows(page)).toHaveText([/<b>bold<\/b> javascript:alert\(1\)/]);
+  });
+});

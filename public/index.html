@@ -176,6 +176,13 @@
       text-decoration: line-through;
       color: var(--color-text-disabled);
     }
+    .item-row a {
+      color: var(--color-accent);
+      overflow-wrap: anywhere;
+    }
+    .item-row.completed a {
+      color: var(--color-text-disabled);
+    }
     .sub-item-progress {
       color: var(--color-text-muted);
       font-size: 0.85rem;
@@ -294,6 +301,8 @@
     const CHECKLISTS_STORAGE_KEY = "checklists";
     const ACTIVE_LIST_STORAGE_KEY = "activeChecklistId";
     const DEFAULT_LIST_NAME = "Checklist";
+    // Web addresses that start with http://, https://, or www.
+    const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
 
     const listTabsElement = document.getElementById("list-tabs");
     const newListButton = document.getElementById("new-list-button");
@@ -426,6 +435,39 @@
       }
     }
 
+    // Adds the text to the element, turning web addresses into links that open in a new tab.
+    // Links are built as elements rather than HTML so item text can never inject markup.
+    function appendTextWithLinks(containerElement, text) {
+      let plainTextStartIndex = 0;
+      for (const urlMatch of text.matchAll(URL_PATTERN)) {
+        const linkText = trimTrailingUrlPunctuation(urlMatch[0]);
+        containerElement.append(text.slice(plainTextStartIndex, urlMatch.index));
+        const linkElement = document.createElement("a");
+        linkElement.href = /^www\./i.test(linkText) ? `https://${linkText}` : linkText;
+        linkElement.textContent = linkText;
+        linkElement.target = "_blank";
+        linkElement.rel = "noopener noreferrer";
+        containerElement.append(linkElement);
+        plainTextStartIndex = urlMatch.index + linkText.length;
+      }
+      containerElement.append(text.slice(plainTextStartIndex));
+    }
+
+    // Punctuation that ends a sentence is not part of the address. A closing parenthesis is kept
+    // only when it pairs with an opening one in the address, as in some Wikipedia links.
+    function trimTrailingUrlPunctuation(url) {
+      let trimmedUrl = url;
+      while (true) {
+        const lastCharacter = trimmedUrl.at(-1);
+        const hasUnpairedClosingParenthesis = lastCharacter === ")"
+          && trimmedUrl.split(")").length > trimmedUrl.split("(").length;
+        if (!".,;:!?'\"".includes(lastCharacter) && !hasUnpairedClosingParenthesis) {
+          return trimmedUrl;
+        }
+        trimmedUrl = trimmedUrl.slice(0, -1);
+      }
+    }
+
     // Builds the row for a top-level item or a sub-item. containingEntries is the array the entry lives in.
     function createEntryElement(entry, containingEntries, isSubItem) {
       const listItemElement = document.createElement("li");
@@ -444,7 +486,7 @@
       checkboxElement.addEventListener("change", () => toggleEntryCompleted(entry));
 
       const entryTextElement = document.createElement("span");
-      entryTextElement.textContent = entry.text;
+      appendTextWithLinks(entryTextElement, entry.text);
 
       labelElement.append(checkboxElement, entryTextElement);
       itemRowElement.append(labelElement);
