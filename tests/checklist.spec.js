@@ -285,16 +285,22 @@ test.describe("keyboard only", () => {
 
   test("Tab key reaches every control", async ({ page }) => {
     await addItem(page, "Reachable");
+    // A checked item enables the uncheck buttons so they join the Tab order.
+    await page.getByRole("checkbox", { name: "Reachable" }).check();
     await page.getByRole("tab", { name: "Checklist" }).focus();
 
     const expectedFocusOrder = [
       page.getByRole("button", { name: "+ New list" }),
       page.getByRole("button", { name: "Rename list" }),
+      page.getByRole("button", { name: "Uncheck all", exact: true }),
+      page.getByRole("button", { name: "Clear items" }),
       page.getByPlaceholder("Add an item..."),
       page.getByRole("button", { name: "Add", exact: true }),
       page.getByRole("checkbox", { name: "Reachable" }),
       page.getByRole("button", { name: "Add sub-item to Reachable" }),
       page.getByRole("button", { name: "Delete Reachable" }),
+      page.getByRole("button", { name: "Uncheck all lists" }),
+      page.getByRole("button", { name: "Clear all lists" }),
       page.getByText("Keyboard shortcuts"),
     ];
     for (const expectedFocusedElement of expectedFocusOrder) {
@@ -549,5 +555,90 @@ test.describe("dark mode", () => {
     await page.getByPlaceholder("Add an item...").press("Shift+L");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.getByPlaceholder("Add an item...")).toHaveValue("L");
+  });
+});
+
+test.describe("reset", () => {
+  // Builds two lists: "Checklist" with a checked item and a checked sub-item, and "Errands" with a checked item.
+  test.beforeEach(async ({ page }) => {
+    await addItem(page, "Pack");
+    await page.getByRole("button", { name: "Add sub-item to Pack" }).click();
+    await page.keyboard.type("Socks");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.getByRole("checkbox", { name: "Pack" }).check();
+    await page.getByRole("checkbox", { name: "Socks" }).check();
+
+    await page.getByRole("button", { name: "+ New list" }).click();
+    await page.getByRole("textbox", { name: "List name" }).fill("Errands");
+    await page.keyboard.press("Enter");
+    await addItem(page, "Bank");
+    await page.getByRole("checkbox", { name: "Bank" }).check();
+    await page.getByRole("tab", { name: "Checklist" }).click();
+  });
+
+  function getCheckedBoxes(page) {
+    return page.locator('#checklist input[type="checkbox"]:checked');
+  }
+
+  test("Uncheck all unchecks items and sub-items in only the current list", async ({ page }) => {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Uncheck all", exact: true }).click();
+    await expect(getCheckedBoxes(page)).toHaveCount(0);
+    await expect(page.locator('#checklist input[type="checkbox"]')).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Uncheck all", exact: true })).toBeDisabled();
+    await expect(page.getByPlaceholder("Add an item...")).toBeFocused();
+
+    await page.getByRole("tab", { name: "Errands" }).click();
+    await expect(page.getByRole("checkbox", { name: "Bank" })).toBeChecked();
+
+    await page.reload();
+    await page.getByRole("tab", { name: "Checklist" }).click();
+    await expect(getCheckedBoxes(page)).toHaveCount(0);
+  });
+
+  test("Clear items empties only the current list and keeps its name", async ({ page }) => {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Clear items" }).click();
+    await expect(getItemRows(page)).toHaveCount(0);
+    await expect(page.getByRole("tab")).toHaveText(["Checklist", "Errands"]);
+    await expect(page.getByRole("button", { name: "Clear items" })).toBeDisabled();
+
+    await page.getByRole("tab", { name: "Errands" }).click();
+    await expect(getItemRows(page)).toHaveText([/Bank/]);
+  });
+
+  test("Uncheck all lists unchecks every list", async ({ page }) => {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Uncheck all lists" }).click();
+    await expect(getCheckedBoxes(page)).toHaveCount(0);
+    await page.getByRole("tab", { name: "Errands" }).click();
+    await expect(getCheckedBoxes(page)).toHaveCount(0);
+    await expect(getItemRows(page)).toHaveText([/Bank/]);
+    await expect(page.getByRole("button", { name: "Uncheck all lists" })).toBeDisabled();
+  });
+
+  test("Clear all lists empties every list but keeps the lists", async ({ page }) => {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Clear all lists" }).click();
+    await expect(getItemRows(page)).toHaveCount(0);
+    await page.getByRole("tab", { name: "Errands" }).click();
+    await expect(getItemRows(page)).toHaveCount(0);
+    await expect(page.getByRole("tab")).toHaveText(["Checklist", "Errands"]);
+    await expect(page.getByRole("button", { name: "Clear all lists" })).toBeDisabled();
+
+    await page.reload();
+    await expect(page.getByRole("tab")).toHaveText(["Checklist", "Errands"]);
+    await expect(getItemRows(page)).toHaveCount(0);
+  });
+
+  test("dismissing the confirmation changes nothing", async ({ page }) => {
+    for (const buttonName of ["Uncheck all", "Clear items", "Uncheck all lists", "Clear all lists"]) {
+      page.once("dialog", (dialog) => dialog.dismiss());
+      await page.getByRole("button", { name: buttonName, exact: true }).click();
+    }
+    await expect(getCheckedBoxes(page)).toHaveCount(2);
+    await page.getByRole("tab", { name: "Errands" }).click();
+    await expect(page.getByRole("checkbox", { name: "Bank" })).toBeChecked();
   });
 });

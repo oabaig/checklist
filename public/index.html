@@ -195,6 +195,17 @@
       font-size: 0.95rem;
       padding: 6px 8px;
     }
+    .all-lists-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--color-divider);
+      color: var(--color-text-muted);
+      font-size: 0.9rem;
+    }
     #progress-summary,
     #keyboard-help {
       margin-top: 16px;
@@ -233,6 +244,8 @@
     <section role="tabpanel" id="checklist-panel">
       <div class="list-actions">
         <button type="button" id="rename-list-button" class="secondary">Rename list</button>
+        <button type="button" id="uncheck-list-button" class="secondary">Uncheck all</button>
+        <button type="button" id="clear-list-button" class="danger">Clear items</button>
         <button type="button" id="delete-list-button" class="danger">Delete list</button>
       </div>
       <form id="new-item-form">
@@ -242,6 +255,12 @@
       <ul id="checklist"></ul>
       <p id="progress-summary"></p>
     </section>
+
+    <div class="all-lists-actions">
+      <span>All lists:</span>
+      <button type="button" id="uncheck-all-lists-button" class="secondary">Uncheck all lists</button>
+      <button type="button" id="clear-all-lists-button" class="danger">Clear all lists</button>
+    </div>
 
     <details id="keyboard-help">
       <summary>Keyboard shortcuts</summary>
@@ -281,6 +300,10 @@
     const checklistPanelElement = document.getElementById("checklist-panel");
     const renameListButton = document.getElementById("rename-list-button");
     const deleteListButton = document.getElementById("delete-list-button");
+    const uncheckListButton = document.getElementById("uncheck-list-button");
+    const clearListButton = document.getElementById("clear-list-button");
+    const uncheckAllListsButton = document.getElementById("uncheck-all-lists-button");
+    const clearAllListsButton = document.getElementById("clear-all-lists-button");
     const newItemForm = document.getElementById("new-item-form");
     const newItemTextInput = document.getElementById("new-item-text");
     const checklistElement = document.getElementById("checklist");
@@ -540,6 +563,70 @@
       progressSummaryElement.textContent = activeList.items.length
         ? `${completedItemCount} of ${activeList.items.length} completed`
         : "No items yet.";
+
+      // Disable reset buttons that would have no effect.
+      uncheckListButton.disabled = !hasCompletedEntry(activeList);
+      clearListButton.disabled = activeList.items.length === 0;
+      uncheckAllListsButton.disabled = !checklists.some(hasCompletedEntry);
+      clearAllListsButton.disabled = checklists.every((checklist) => checklist.items.length === 0);
+    }
+
+    function hasCompletedEntry(checklist) {
+      return checklist.items.some((checklistItem) => {
+        return checklistItem.completed || checklistItem.subItems.some((subItem) => subItem.completed);
+      });
+    }
+
+    function uncheckAllEntries(checklist) {
+      for (const checklistItem of checklist.items) {
+        checklistItem.completed = false;
+        for (const subItem of checklistItem.subItems) {
+          subItem.completed = false;
+        }
+      }
+    }
+
+    // Each reset asks for confirmation, then saves and redraws.
+    function resetChecklists(confirmationMessage, resetAction) {
+      if (!confirm(confirmationMessage)) {
+        return;
+      }
+      resetAction();
+      addingSubItemToItemId = null;
+      saveChecklists();
+      renderItems();
+      // The pressed button is usually disabled now, which drops keyboard focus to the page.
+      if (document.activeElement === document.body || document.activeElement?.disabled) {
+        newItemTextInput.focus();
+      }
+    }
+
+    function uncheckActiveList() {
+      const activeList = getActiveList();
+      resetChecklists(`Uncheck every item in "${activeList.name}"?`, () => uncheckAllEntries(activeList));
+    }
+
+    function clearActiveList() {
+      const activeList = getActiveList();
+      resetChecklists(`Delete every item in "${activeList.name}"? The list itself is kept.`, () => {
+        activeList.items = [];
+      });
+    }
+
+    function uncheckAllLists() {
+      resetChecklists("Uncheck every item in all lists?", () => {
+        for (const checklist of checklists) {
+          uncheckAllEntries(checklist);
+        }
+      });
+    }
+
+    function clearAllLists() {
+      resetChecklists("Delete every item in all lists? The lists and their names are kept.", () => {
+        for (const checklist of checklists) {
+          checklist.items = [];
+        }
+      });
     }
 
     function render() {
@@ -784,6 +871,10 @@
     newListButton.addEventListener("click", createList);
     renameListButton.addEventListener("click", () => startRenaming(activeListId));
     deleteListButton.addEventListener("click", deleteActiveList);
+    uncheckListButton.addEventListener("click", uncheckActiveList);
+    clearListButton.addEventListener("click", clearActiveList);
+    uncheckAllListsButton.addEventListener("click", uncheckAllLists);
+    clearAllListsButton.addEventListener("click", clearAllLists);
 
     newItemForm.addEventListener("submit", (submitEvent) => {
       submitEvent.preventDefault();
