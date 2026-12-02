@@ -296,7 +296,10 @@ test.describe("keyboard only", () => {
       page.getByRole("button", { name: "Clear items" }),
       page.getByPlaceholder("Add an item..."),
       page.getByRole("button", { name: "Add", exact: true }),
+      page.getByRole("button", { name: "Sort by priority" }),
       page.getByRole("checkbox", { name: "Reachable" }),
+      page.getByRole("combobox", { name: "Priority for Reachable" }),
+      page.getByRole("button", { name: "Add label to Reachable" }),
       page.getByRole("button", { name: "Add sub-item to Reachable" }),
       page.getByRole("button", { name: "Delete Reachable" }),
       page.getByRole("button", { name: "Uncheck all lists" }),
@@ -676,5 +679,172 @@ test.describe("links", () => {
     await expect(page.getByRole("link")).toHaveCount(0);
     await expect(page.locator("#checklist b")).toHaveCount(0);
     await expect(getItemRows(page)).toHaveText([/<b>bold<\/b> javascript:alert\(1\)/]);
+  });
+});
+
+test.describe("priorities", () => {
+  test("priority is set from the menu, shown on the item, and saved", async ({ page }) => {
+    await addItem(page, "Pay rent");
+    const prioritySelect = page.getByRole("combobox", { name: "Priority for Pay rent" });
+    await expect(prioritySelect).toHaveValue("");
+    await prioritySelect.selectOption("high");
+    await expect(prioritySelect).toHaveValue("high");
+    await expect(prioritySelect).toHaveAttribute("data-priority", "high");
+    await expect(prioritySelect).toBeFocused();
+
+    await page.reload();
+    await expect(page.getByRole("combobox", { name: "Priority for Pay rent" })).toHaveValue("high");
+  });
+
+  test("P cycles the focused item's priority", async ({ page }) => {
+    await addItem(page, "Pay rent");
+    await page.getByRole("checkbox", { name: "Pay rent" }).focus();
+    const prioritySelect = page.getByRole("combobox", { name: "Priority for Pay rent" });
+    for (const expectedPriority of ["high", "medium", "low", ""]) {
+      await page.keyboard.press("p");
+      await expect(prioritySelect).toHaveValue(expectedPriority);
+    }
+  });
+
+  test("Sort by priority orders items by priority without changing the saved order", async ({ page }) => {
+    for (const itemText of ["Rest", "Water plants", "Pay rent", "Call mom"]) {
+      await addItem(page, itemText);
+    }
+    for (const [itemText, priority] of [["Water plants", "low"], ["Pay rent", "high"], ["Call mom", "medium"]]) {
+      await page.getByRole("combobox", { name: `Priority for ${itemText}` }).selectOption(priority);
+    }
+    await expect(getItemRows(page)).toHaveText([/Rest/, /Water plants/, /Pay rent/, /Call mom/]);
+
+    const sortButton = page.getByRole("button", { name: "Sort by priority" });
+    await sortButton.click();
+    await expect(sortButton).toHaveAttribute("aria-pressed", "true");
+    await expect(getItemRows(page)).toHaveText([/Pay rent/, /Call mom/, /Water plants/, /Rest/]);
+
+    // The sort setting is remembered, and Ctrl+D still removes the last added item.
+    await page.reload();
+    await expect(getItemRows(page)).toHaveText([/Pay rent/, /Call mom/, /Water plants/, /Rest/]);
+    await page.keyboard.press("Control+D");
+    await expect(getItemRows(page)).toHaveText([/Pay rent/, /Water plants/, /Rest/]);
+
+    await page.getByRole("button", { name: "Sort by priority" }).click();
+    await expect(getItemRows(page)).toHaveText([/Rest/, /Water plants/, /Pay rent/]);
+  });
+
+  test("sub-items have no priority menu", async ({ page }) => {
+    await addItem(page, "Pack");
+    await page.getByRole("button", { name: "Add sub-item to Pack" }).click();
+    await page.keyboard.type("Socks");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("combobox")).toHaveCount(1);
+  });
+});
+
+test.describe("labels", () => {
+  async function addLabel(page, itemText, labelText) {
+    await page.getByRole("button", { name: `Add label to ${itemText}` }).click();
+    await page.keyboard.type(labelText);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+  }
+
+  function getLabelFilterButton(page, buttonName) {
+    return page.getByRole("group", { name: "Filter by label" }).getByRole("button", { name: buttonName, exact: true });
+  }
+
+  test("adds several labels to an item, ignores duplicates, and saves them", async ({ page }) => {
+    await addItem(page, "Milk");
+    await page.getByRole("button", { name: "Add label to Milk" }).click();
+    const labelInput = page.getByRole("combobox", { name: "New label for Milk" });
+    for (const labelText of ["groceries", "Urgent", "GROCERIES"]) {
+      await labelInput.fill(labelText);
+      await labelInput.press("Enter");
+    }
+    await expect(page.getByRole("combobox", { name: "New label for Milk" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("combobox", { name: "New label for Milk" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "Milk" })).toBeFocused();
+    await expect(getItemRows(page).locator(".label-chip")).toHaveText([/^groceries/, /^Urgent/]);
+
+    await page.reload();
+    await expect(getItemRows(page).locator(".label-chip")).toHaveText([/^groceries/, /^Urgent/]);
+  });
+
+  test("a label that differs only in case reuses the existing spelling", async ({ page }) => {
+    await addItem(page, "Milk");
+    await addItem(page, "Bread");
+    await addLabel(page, "Milk", "Groceries");
+    await addLabel(page, "Bread", "groceries");
+    await expect(getItemRows(page).filter({ hasText: "Bread" }).locator(".label-chip")).toHaveText([/^Groceries/]);
+  });
+
+  test("# opens the label box for the focused item", async ({ page }) => {
+    await addItem(page, "Milk");
+    await page.getByRole("checkbox", { name: "Milk" }).focus();
+    await page.keyboard.press("#");
+    await expect(page.getByRole("combobox", { name: "New label for Milk" })).toBeFocused();
+    await page.keyboard.type("dairy");
+    await page.keyboard.press("Enter");
+    await expect(getItemRows(page).locator(".label-chip")).toHaveText([/^dairy/]);
+  });
+
+  test("filtering shows only items with the chosen label", async ({ page }) => {
+    await addItem(page, "Milk");
+    await addItem(page, "Email boss");
+    await addItem(page, "Bread");
+    await addLabel(page, "Milk", "groceries");
+    await addLabel(page, "Bread", "groceries");
+    await addLabel(page, "Email boss", "work");
+
+    await expect(page.getByRole("group", { name: "Filter by label" })).toBeVisible();
+    await getLabelFilterButton(page, "groceries").click();
+    await expect(getLabelFilterButton(page, "groceries")).toHaveAttribute("aria-pressed", "true");
+    await expect(getLabelFilterButton(page, "groceries")).toBeFocused();
+    await expect(getItemRows(page)).toHaveText([/Milk/, /Bread/]);
+    await expect(page.locator("#progress-summary")).toHaveText('0 of 3 completed · showing 2 labeled "groceries"');
+
+    // Clicking a label on an item filters by it, and clicking it again shows everything.
+    const workChip = getItemRows(page).filter({ hasText: "Email boss" }).locator(".label-chip button").first();
+    await getLabelFilterButton(page, "All").click();
+    await workChip.click();
+    await expect(getItemRows(page)).toHaveText([/Email boss/]);
+    await getItemRows(page).locator(".label-chip button").first().click();
+    await expect(getItemRows(page)).toHaveCount(3);
+
+    // The filter is cleared when switching lists.
+    await getLabelFilterButton(page, "work").click();
+    await page.keyboard.press("]");
+    await page.keyboard.press("[");
+    await expect(getItemRows(page)).toHaveCount(3);
+  });
+
+  test("removing the last item with the filtered label clears the filter", async ({ page }) => {
+    await addItem(page, "Milk");
+    await addItem(page, "Email boss");
+    await addLabel(page, "Milk", "groceries");
+    await getLabelFilterButton(page, "groceries").click();
+    await page.getByRole("button", { name: "Remove label groceries from Milk" }).click();
+    await expect(getItemRows(page)).toHaveText([/Milk/, /Email boss/]);
+    await expect(page.getByRole("group", { name: "Filter by label" })).toBeHidden();
+    await expect(page.getByRole("checkbox", { name: "Milk" })).toBeFocused();
+  });
+
+  test("label text is shown as plain text", async ({ page }) => {
+    await addItem(page, "Milk");
+    await addLabel(page, "Milk", "<b>x</b>");
+    await expect(page.locator("#checklist b")).toHaveCount(0);
+    await expect(getItemRows(page).locator(".label-chip")).toHaveText([/^<b>x<\/b>/]);
+  });
+
+  test("items saved before priorities and labels existed still load", async ({ page }) => {
+    await page.evaluate(() => {
+      localStorage.setItem("checklists", JSON.stringify([
+        { id: "list-1", name: "Old", items: [{ id: "item-1", text: "Old item", completed: false, subItems: [] }] },
+      ]));
+    });
+    await page.reload();
+    await expect(page.getByRole("combobox", { name: "Priority for Old item" })).toHaveValue("");
+    await addLabel(page, "Old item", "kept");
+    await expect(getItemRows(page).locator(".label-chip")).toHaveText([/^kept/]);
   });
 });
