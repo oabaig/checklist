@@ -293,6 +293,7 @@ test.describe("keyboard only", () => {
       page.getByRole("button", { name: "+ New list" }),
       page.getByRole("button", { name: "Rename list" }),
       page.getByRole("button", { name: "Uncheck all", exact: true }),
+      page.getByRole("button", { name: "Clear checked" }),
       page.getByRole("button", { name: "Clear items" }),
       page.getByPlaceholder("Add an item..."),
       page.getByRole("button", { name: "Add", exact: true }),
@@ -600,6 +601,35 @@ test.describe("reset", () => {
     await expect(getCheckedBoxes(page)).toHaveCount(0);
   });
 
+  test("Clear checked deletes checked items and sub-items in only the current list", async ({ page }) => {
+    await addItem(page, "Keep");
+    await page.getByRole("button", { name: "Add sub-item to Keep" }).click();
+    await page.keyboard.type("Done part");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Open part");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.getByRole("checkbox", { name: "Done part" }).check();
+
+    let confirmationMessage = "";
+    page.once("dialog", (dialog) => {
+      confirmationMessage = dialog.message();
+      dialog.accept();
+    });
+    await page.getByRole("button", { name: "Clear checked" }).click();
+    // Pack and its sub-item Socks count as one, since Socks goes with Pack.
+    expect(confirmationMessage).toBe('Delete 2 checked items from "Checklist"? Sub-items of a checked item are deleted with it.');
+    await expect(getItemRows(page)).toHaveText([/Keep/]);
+    await expect(getSubItemRows(page, "Keep")).toHaveText([/Open part/]);
+    await expect(page.getByRole("button", { name: "Clear checked" })).toBeDisabled();
+    await expect(page.getByPlaceholder("Add an item...")).toBeFocused();
+
+    await page.reload();
+    await expect(getItemRows(page)).toHaveText([/Keep/]);
+    await page.getByRole("tab", { name: "Errands" }).click();
+    await expect(page.getByRole("checkbox", { name: "Bank" })).toBeChecked();
+  });
+
   test("Clear items empties only the current list and keeps its name", async ({ page }) => {
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Clear items" }).click();
@@ -636,7 +666,7 @@ test.describe("reset", () => {
   });
 
   test("dismissing the confirmation changes nothing", async ({ page }) => {
-    for (const buttonName of ["Uncheck all", "Clear items", "Uncheck all lists", "Clear all lists"]) {
+    for (const buttonName of ["Uncheck all", "Clear checked", "Clear items", "Uncheck all lists", "Clear all lists"]) {
       page.once("dialog", (dialog) => dialog.dismiss());
       await page.getByRole("button", { name: buttonName, exact: true }).click();
     }

@@ -336,6 +336,7 @@
       <div class="list-actions">
         <button type="button" id="rename-list-button" class="secondary">Rename list</button>
         <button type="button" id="uncheck-list-button" class="secondary">Uncheck all</button>
+        <button type="button" id="clear-checked-button" class="danger">Clear checked</button>
         <button type="button" id="clear-list-button" class="danger">Clear items</button>
         <button type="button" id="delete-list-button" class="danger">Delete list</button>
       </div>
@@ -405,6 +406,7 @@
     const renameListButton = document.getElementById("rename-list-button");
     const deleteListButton = document.getElementById("delete-list-button");
     const uncheckListButton = document.getElementById("uncheck-list-button");
+    const clearCheckedButton = document.getElementById("clear-checked-button");
     const clearListButton = document.getElementById("clear-list-button");
     const uncheckAllListsButton = document.getElementById("uncheck-all-lists-button");
     const clearAllListsButton = document.getElementById("clear-all-lists-button");
@@ -807,6 +809,7 @@
 
       // Disable reset buttons that would have no effect.
       uncheckListButton.disabled = !hasCompletedEntry(activeList);
+      clearCheckedButton.disabled = !hasCompletedEntry(activeList);
       clearListButton.disabled = activeList.items.length === 0;
       uncheckAllListsButton.disabled = !checklists.some(hasCompletedEntry);
       clearAllListsButton.disabled = checklists.every((checklist) => checklist.items.length === 0);
@@ -931,6 +934,28 @@
     function uncheckActiveList() {
       const activeList = getActiveList();
       resetChecklists(`Uncheck every item in "${activeList.name}"?`, () => uncheckAllEntries(activeList));
+    }
+
+    // Deletes checked items and checked sub-items. A checked item's sub-items are deleted with it.
+    function clearCheckedInActiveList() {
+      const activeList = getActiveList();
+      const checkedItems = activeList.items.filter((checklistItem) => checklistItem.completed);
+      const checkedSubItemCount = activeList.items
+        .filter((checklistItem) => !checklistItem.completed)
+        .reduce((subItemCount, checklistItem) => {
+          return subItemCount + checklistItem.subItems.filter((subItem) => subItem.completed).length;
+        }, 0);
+      const checkedEntryCount = checkedItems.length + checkedSubItemCount;
+      const checkedEntryCountText = checkedEntryCount === 1 ? "1 checked item" : `${checkedEntryCount} checked items`;
+      const subItemNote = checkedItems.some((checklistItem) => checklistItem.subItems.length)
+        ? " Sub-items of a checked item are deleted with it."
+        : "";
+      resetChecklists(`Delete ${checkedEntryCountText} from "${activeList.name}"?${subItemNote}`, () => {
+        activeList.items = activeList.items.filter((checklistItem) => !checklistItem.completed);
+        for (const checklistItem of activeList.items) {
+          checklistItem.subItems = checklistItem.subItems.filter((subItem) => !subItem.completed);
+        }
+      });
     }
 
     function clearActiveList() {
@@ -1216,6 +1241,7 @@
     renameListButton.addEventListener("click", () => startRenaming(activeListId));
     deleteListButton.addEventListener("click", deleteActiveList);
     uncheckListButton.addEventListener("click", uncheckActiveList);
+    clearCheckedButton.addEventListener("click", clearCheckedInActiveList);
     clearListButton.addEventListener("click", clearActiveList);
     uncheckAllListsButton.addEventListener("click", uncheckAllLists);
     clearAllListsButton.addEventListener("click", clearAllLists);
