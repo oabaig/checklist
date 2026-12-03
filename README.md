@@ -13,6 +13,7 @@ A simple keyboard-friendly checklist app with tabbed lists and sub-items.
 - Free-form labels on each item, with a filter to show only items that have a given label
 - Web addresses in item text (starting with `http://`, `https://`, or `www.`) become links that open in a new tab
 - Reset actions for the current list or all lists: uncheck every item, or clear every item while keeping the lists
+- A "Clear checked" button that deletes the checked items and sub-items in the current list
 - Every action is available from the keyboard (press `?` in the app for the full list)
 - Light and dark mode, following the system setting until you pick one with the toggle
 - Data is saved in the browser's `localStorage`, so nothing is sent to a server
